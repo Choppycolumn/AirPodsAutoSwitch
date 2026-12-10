@@ -1,0 +1,21 @@
+name: Syntax
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  powershell:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse PowerShell scripts
+        shell: bash
+        run: |
+          if ! command -v pwsh >/dev/null 2>&1; then
+            curl -sSL https://aka.ms/install-powershell.sh | sudo bash
+          fi
+          pwsh -NoProfile -File ./Test-ScriptSyntax.ps1

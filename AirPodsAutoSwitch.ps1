@@ -887,6 +887,11 @@ if ($DisconnectNow) {
     Write-Host "Disconnecting Bluetooth audio service for '$DeviceNamePattern'..."
     $off = [AirPodsSwitch.BluetoothTools]::SetAudioStateByName($DeviceNamePattern, $false, [bool]$SetCommunicationsDefault)
     Write-OperationResults $off
+    $disabled = @($off | Where-Object { $_.Success }).Count -gt 0
+    if (-not $disabled) {
+        Write-Host ("No Bluetooth audio service was disabled for '{0}'." -f $DeviceNamePattern)
+        exit 2
+    }
     exit 0
 }
 
