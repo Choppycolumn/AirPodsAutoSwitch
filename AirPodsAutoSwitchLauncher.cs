@@ -10,6 +10,11 @@ internal static class AirPodsAutoSwitchLauncher
     {
         string baseDirectory = AppDomain.CurrentDomain.BaseDirectory;
         string scriptPath = Path.Combine(baseDirectory, "AirPodsAutoSwitchApp.ps1");
+        string powershell = Path.Combine(
+            Environment.SystemDirectory,
+            "WindowsPowerShell",
+            "v1.0",
+            "powershell.exe");
 
         if (!File.Exists(scriptPath))
         {
@@ -21,9 +26,14 @@ internal static class AirPodsAutoSwitchLauncher
             return 2;
         }
 
+        if (!File.Exists(powershell))
+        {
+            powershell = "powershell.exe";
+        }
+
         ProcessStartInfo startInfo = new ProcessStartInfo
         {
-            FileName = "powershell.exe",
+            FileName = powershell,
             Arguments = "-NoProfile -ExecutionPolicy Bypass -STA -File " + Quote(scriptPath),
             UseShellExecute = false,
             CreateNoWindow = true,

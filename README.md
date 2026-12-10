@@ -23,6 +23,15 @@ What it cannot do by itself:
   adapter, driver, headset firmware, and whether another device is actively using
   the headphones.
 
+## Requirements
+
+- Windows 10 or later, with Bluetooth turned on.
+- Windows PowerShell 5.1, the `powershell.exe` included with Windows.
+- Headphones already paired in Windows Bluetooth settings.
+
+Building the optional single-file package also needs IExpress (`iexpress.exe`, included
+with Windows) and the .NET Framework C# compiler (`csc.exe`).
+
 ## Quick Start
 
 ### Desktop app
@@ -33,16 +42,10 @@ Double-click:
 Start-AirPodsAutoSwitchApp.cmd
 ```
 
-Or build a single executable package:
+Or from PowerShell:
 
 ```powershell
-.\Build-AppPackage.ps1
-```
-
-The generated package is written to:
-
-```text
-dist\AirPodsAutoSwitchApp.exe
+.\AirPodsAutoSwitchApp.ps1
 ```
 
 In the app:
@@ -55,6 +58,23 @@ In the app:
 
 Settings are saved in `%APPDATA%\AirPodsAutoSwitchApp\config.json`, so they also
 persist when the app is launched from the packaged `.exe`.
+
+### Single-file package
+
+The scripts above are how you run this project. The `.exe` is an optional package
+of those same files, built on Windows:
+
+```powershell
+.\Build-AppPackage.ps1
+```
+
+The package is written to `dist\AirPodsAutoSwitchApp.exe`. `dist\` is build output
+and is not committed. Build from an ASCII path that does not contain `%`. IExpress
+stores that path in a SED file, treats `%` as a variable, and the file is written
+as ASCII.
+
+To publish a downloadable exe, run that build on Windows and attach
+`dist\AirPodsAutoSwitchApp.exe` to a GitHub Release. Do not commit the file.
 
 ### Command line
 
@@ -76,10 +96,24 @@ If Windows does not connect when audio starts, retry with a service toggle:
 .\AirPodsAutoSwitch.ps1 -DeviceNamePattern "AirPods" -AudioEndpointNamePattern "AirPods" -ForceReconnect
 ```
 
+Connect or disconnect once and exit. `-DisconnectNow` returns a non-zero exit code
+when no matching Bluetooth audio service was disabled:
+
+```powershell
+.\AirPodsAutoSwitch.ps1 -DeviceNamePattern "AirPods" -AudioEndpointNamePattern "AirPods" -ConnectNow
+.\AirPodsAutoSwitch.ps1 -DeviceNamePattern "AirPods" -DisconnectNow
+```
+
 Disconnect after 3 minutes of no local playback:
 
 ```powershell
 .\AirPodsAutoSwitch.ps1 -DeviceNamePattern "AirPods" -AudioEndpointNamePattern "AirPods" -DisconnectWhenIdle -IdleDisconnectSeconds 180
+```
+
+Check that the PowerShell files parse:
+
+```powershell
+.\Test-ScriptSyntax.ps1
 ```
 
 ## Notes

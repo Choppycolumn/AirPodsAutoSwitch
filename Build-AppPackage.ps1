@@ -3,44 +3,74 @@ param(
     [string]$OutputPath
 )
 
+Set-StrictMode -Version 2.0
 $ErrorActionPreference = "Stop"
+
+function Assert-IExpressPath {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Path,
+        [Parameter(Mandatory = $true)]
+        [string]$Label
+    )
+
+    if ([string]::IsNullOrWhiteSpace($Path)) {
+        throw "$Label is empty."
+    }
+    if ($Path -match '%') {
+        throw "$Label contains '%', which IExpress treats as a SED variable: $Path"
+    }
+    if ($Path -match '[\r\n]') {
+        throw "$Label contains a line break, which cannot be stored in an IExpress SED file: $Path"
+    }
+
+    foreach ($char in $Path.ToCharArray()) {
+        if ([int]$char -gt 127) {
+            throw "$Label contains non-ASCII characters. Build from an ASCII path so IExpress can read the SED file: $Path"
+        }
+    }
+}
 
 if (-not $OutputPath) {
     $OutputPath = Join-Path $PSScriptRoot "dist\AirPodsAutoSwitchApp.exe"
 }
 
 $iexpress = Join-Path $env:WINDIR "System32\iexpress.exe"
-if (-not (Test-Path $iexpress)) {
+if (-not (Test-Path -LiteralPath $iexpress)) {
     throw "IExpress was not found at $iexpress"
 }
 
 $csc = Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-if (-not (Test-Path $csc)) {
+if (-not (Test-Path -LiteralPath $csc)) {
     $csc = Join-Path $env:WINDIR "Microsoft.NET\Framework\v4.0.30319\csc.exe"
 }
-if (-not (Test-Path $csc)) {
+if (-not (Test-Path -LiteralPath $csc)) {
     throw "The .NET Framework C# compiler was not found."
 }
 
 $outputDirectory = Split-Path -Parent $OutputPath
-if (-not (Test-Path $outputDirectory)) {
+if ($outputDirectory -and -not (Test-Path -LiteralPath $outputDirectory)) {
     [void](New-Item -Path $outputDirectory -ItemType Directory -Force)
 }
 
 $buildDirectory = Join-Path $PSScriptRoot "build"
-if (-not (Test-Path $buildDirectory)) {
+if (-not (Test-Path -LiteralPath $buildDirectory)) {
     [void](New-Item -Path $buildDirectory -ItemType Directory -Force)
 }
 
 $packageDirectory = Join-Path $buildDirectory "package"
-if (-not (Test-Path $packageDirectory)) {
+if (-not (Test-Path -LiteralPath $packageDirectory)) {
     [void](New-Item -Path $packageDirectory -ItemType Directory -Force)
 }
+
+$absoluteOutput = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputPath)
+Assert-IExpressPath -Path $absoluteOutput -Label "Output path"
+Assert-IExpressPath -Path $packageDirectory -Label "Package directory"
 
 $launcherSource = Join-Path $PSScriptRoot "AirPodsAutoSwitchLauncher.cs"
 $launcherOutput = Join-Path $packageDirectory "AirPodsAutoSwitchLauncher.exe"
 & $csc /nologo /target:winexe /out:$launcherOutput /reference:System.Windows.Forms.dll $launcherSource
-if ($LASTEXITCODE -ne 0 -or -not (Test-Path $launcherOutput)) {
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $launcherOutput)) {
     throw "Failed to compile launcher."
 }
 
@@ -55,14 +85,14 @@ $sourceFiles = @(
 foreach ($file in $sourceFiles | Where-Object { $_ -ne "AirPodsAutoSwitchLauncher.exe" }) {
     $sourcePath = Join-Path $PSScriptRoot $file
     $destinationPath = Join-Path $packageDirectory $file
-    if (-not (Test-Path $sourcePath)) {
+    if (-not (Test-Path -LiteralPath $sourcePath)) {
         throw "Missing package file: $sourcePath"
     }
-    Copy-Item -Path $sourcePath -Destination $destinationPath -Force
+    Copy-Item -LiteralPath $sourcePath -Destination $destinationPath -Force
 }
 
-$absoluteOutput = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputPath)
-$sedPath = Join-Path $PSScriptRoot "AirPodsAutoSwitchApp.sed"
+$sedPath = Join-Path $buildDirectory "AirPodsAutoSwitchApp.sed"
+$legacySedPath = Join-Path $PSScriptRoot "AirPodsAutoSwitchApp.sed"
 
 $fileStrings = New-Object System.Collections.Generic.List[string]
 $sourceEntries = New-Object System.Collections.Generic.List[string]
@@ -115,15 +145,22 @@ SourceFiles0=$packageDirectory\
 $($sourceEntries -join "`r`n")
 "@
 
-Set-Content -Path $sedPath -Value $sed -Encoding ASCII
+Set-Content -LiteralPath $sedPath -Value $sed -Encoding ASCII
+if (Test-Path -LiteralPath $legacySedPath) {
+    Remove-Item -LiteralPath $legacySedPath -Force
+}
+
+if (Test-Path -LiteralPath $absoluteOutput) {
+    Remove-Item -LiteralPath $absoluteOutput -Force
+}
 
 & $iexpress /N /Q $sedPath
 if ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) {
     throw "IExpress failed with exit code $LASTEXITCODE"
 }
 
-if (-not (Test-Path $absoluteOutput)) {
+if (-not (Test-Path -LiteralPath $absoluteOutput)) {
     throw "Package was not created: $absoluteOutput"
 }
 
-Get-Item $absoluteOutput
+Get-Item -LiteralPath $absoluteOutput

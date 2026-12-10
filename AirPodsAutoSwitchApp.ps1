@@ -30,6 +30,7 @@ $script:IdleDisconnectDone = $false
 $script:TriggerArmed = $true
 $script:ActionProcess = $null
 $script:ActionKind = $null
+$script:UpdatingDevices = $false
 
 function Get-DefaultConfig {
     [pscustomobject]@{
@@ -97,20 +98,58 @@ function Add-LogLine {
     }
 }
 
-function Format-OperationResults {
-    param([object[]]$Results)
+function Get-CleanDeviceName {
+    param([string]$Name)
 
-    $ok = 0
-    $failed = 0
-    foreach ($result in $Results) {
-        if ($result.Success) {
-            $ok += 1
-        } else {
-            $failed += 1
+    if (-not $Name) {
+        return ""
+    }
+
+    return ($Name -replace "\s+-\s+Find My.*$", "").Trim()
+}
+
+function Set-NumericBoxValue {
+    param(
+        $Box,
+        $Value,
+        [decimal]$Fallback
+    )
+
+    $parsed = $Fallback
+    try {
+        if ($null -ne $Value -and -not ("$Value" -eq "")) {
+            $parsed = [decimal]$Value
+        }
+    } catch {
+        try {
+            $parsed = [decimal]::Parse([string]$Value, [System.Globalization.CultureInfo]::InvariantCulture)
+        } catch {
+            $parsed = $Fallback
         }
     }
 
-    return "服务切换完成：成功 $ok 项，失败 $failed 项"
+    if ($parsed -lt [decimal]$Box.Minimum) {
+        $parsed = [decimal]$Box.Minimum
+    }
+    if ($parsed -gt [decimal]$Box.Maximum) {
+        $parsed = [decimal]$Box.Maximum
+    }
+
+    $Box.Value = $parsed
+}
+
+function Get-WindowsPowerShellPath {
+    $systemRoot = $env:SystemRoot
+    if (-not $systemRoot) {
+        $systemRoot = "C:\Windows"
+    }
+
+    $candidate = Join-Path $systemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
+    if (Test-Path -LiteralPath $candidate) {
+        return $candidate
+    }
+
+    return "powershell.exe"
 }
 
 function Sync-ToggleText {
@@ -131,6 +170,7 @@ function Sync-ToggleText {
 
 function Refresh-Devices {
     $selected = [string]$deviceCombo.SelectedItem
+    $script:UpdatingDevices = $true
     $deviceCombo.BeginUpdate()
     try {
         $deviceCombo.Items.Clear()
@@ -152,13 +192,29 @@ function Refresh-Devices {
             if ($found -ge 0) {
                 $index = $found
             }
+        } else {
+            $pattern = $devicePatternBox.Text.Trim()
+            if ($pattern -and $pattern -ne "AirPods") {
+                for ($i = 1; $i -lt $deviceCombo.Items.Count; $i++) {
+                    $cleanName = Get-CleanDeviceName ([string]$deviceCombo.Items[$i])
+                    if ($cleanName -eq $pattern) {
+                        $index = $i
+                        break
+                    }
+                }
+            }
         }
+
         $deviceCombo.SelectedIndex = $index
         Add-LogLine ("已刷新设备，共 {0} 个" -f ($deviceCombo.Items.Count - 1))
     } catch {
         Add-LogLine ("刷新设备失败：{0}" -f $_.Exception.Message)
     } finally {
-        $deviceCombo.EndUpdate()
+        try {
+            $deviceCombo.EndUpdate()
+        } finally {
+            $script:UpdatingDevices = $false
+        }
     }
 }
 
@@ -233,7 +289,7 @@ function Start-CoreAction {
     }
 
     $psi = New-Object System.Diagnostics.ProcessStartInfo
-    $psi.FileName = "powershell.exe"
+    $psi.FileName = Get-WindowsPowerShellPath
     $psi.Arguments = ($argumentParts -join " ")
     $psi.UseShellExecute = $false
     $psi.RedirectStandardOutput = $true
@@ -491,7 +547,7 @@ $idleSecondsBox = New-Object System.Windows.Forms.NumericUpDown
 $idleSecondsBox.Minimum = 30
 $idleSecondsBox.Maximum = 3600
 $idleSecondsBox.Increment = 30
-$idleSecondsBox.Value = [decimal]$config.IdleDisconnectSeconds
+Set-NumericBoxValue $idleSecondsBox $config.IdleDisconnectSeconds 180
 $idleSecondsBox.Location = New-Object System.Drawing.Point(130, 62)
 $idleSecondsBox.Size = New-Object System.Drawing.Size(82, 26)
 $optionsGroup.Controls.Add($idleSecondsBox)
@@ -513,7 +569,7 @@ $thresholdBox.Minimum = 0.001
 $thresholdBox.Maximum = 0.2
 $thresholdBox.DecimalPlaces = 3
 $thresholdBox.Increment = 0.005
-$thresholdBox.Value = [decimal]$config.PeakThreshold
+Set-NumericBoxValue $thresholdBox $config.PeakThreshold 0.015d
 $thresholdBox.Location = New-Object System.Drawing.Point(88, 94)
 $thresholdBox.Size = New-Object System.Drawing.Size(76, 26)
 $optionsGroup.Controls.Add($thresholdBox)
@@ -527,7 +583,7 @@ $optionsGroup.Controls.Add($activeSamplesLabel)
 $activeSamplesBox = New-Object System.Windows.Forms.NumericUpDown
 $activeSamplesBox.Minimum = 1
 $activeSamplesBox.Maximum = 20
-$activeSamplesBox.Value = [decimal]$config.ActiveSamples
+Set-NumericBoxValue $activeSamplesBox $config.ActiveSamples 3
 $activeSamplesBox.Location = New-Object System.Drawing.Point(260, 94)
 $activeSamplesBox.Size = New-Object System.Drawing.Size(58, 26)
 $optionsGroup.Controls.Add($activeSamplesBox)
@@ -542,7 +598,7 @@ $pollBox = New-Object System.Windows.Forms.NumericUpDown
 $pollBox.Minimum = 250
 $pollBox.Maximum = 5000
 $pollBox.Increment = 250
-$pollBox.Value = [decimal]$config.PollMs
+Set-NumericBoxValue $pollBox $config.PollMs 500
 $pollBox.Location = New-Object System.Drawing.Point(372, 94)
 $pollBox.Size = New-Object System.Drawing.Size(78, 26)
 $optionsGroup.Controls.Add($pollBox)
@@ -556,7 +612,7 @@ $optionsGroup.Controls.Add($cooldownLabel)
 $cooldownBox = New-Object System.Windows.Forms.NumericUpDown
 $cooldownBox.Minimum = 3
 $cooldownBox.Maximum = 300
-$cooldownBox.Value = [decimal]$config.CooldownSeconds
+Set-NumericBoxValue $cooldownBox $config.CooldownSeconds 10
 $cooldownBox.Location = New-Object System.Drawing.Point(324, 62)
 $cooldownBox.Size = New-Object System.Drawing.Size(64, 26)
 $optionsGroup.Controls.Add($cooldownBox)
@@ -604,6 +660,10 @@ $actionPollTimer = New-Object System.Windows.Forms.Timer
 $actionPollTimer.Interval = 500
 
 $deviceCombo.Add_SelectedIndexChanged({
+    if ($script:UpdatingDevices) {
+        return
+    }
+
     $selected = [string]$deviceCombo.SelectedItem
     if (-not $selected) {
         return
@@ -613,7 +673,7 @@ $deviceCombo.Add_SelectedIndexChanged({
         $devicePatternBox.Text = "AirPods"
         $endpointPatternBox.Text = "AirPods"
     } else {
-        $cleanName = $selected -replace "\s+-\s+Find My.*$", ""
+        $cleanName = Get-CleanDeviceName $selected
         $devicePatternBox.Text = $cleanName
         if ($cleanName -match "AirPods") {
             $endpointPatternBox.Text = "AirPods"

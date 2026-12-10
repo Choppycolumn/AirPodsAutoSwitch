@@ -1,4 +1,5 @@
 AirPodsAutoSwitch.config.json
 AirPodsAutoSwitchApp.sed
 build/
+dist/
 *.log
